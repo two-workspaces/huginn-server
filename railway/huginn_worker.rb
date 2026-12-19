@@ -54,7 +54,7 @@ Puma::Plugin.create do
 
       sleep 1
       Process.kill("KILL", pid) if @recycled && second == @recycled + 150
-      next if max.zero? || @recycled || @stopping || second % 30 != 0
+      next if max.zero? || @recycled || @stopping || second % 10 != 0
 
       # Pss: what it shares with Puma counts for half
       used = File.read("/proc/#{pid}/smaps_rollup")[/^Pss:\s+(\d+)/, 1].to_i / 1024 rescue 0
@@ -96,6 +96,7 @@ Puma::Plugin.create do
       job.locked_at = job.locked_by = nil
       if data["job_class"] == "AgentCheckJob" || job.attempts >= Delayed::Worker.max_attempts
         job.failed_at = Time.current
+        job.uniqueness_key = nil # or the agent's next check would count as a duplicate
       else
         job.run_at = job.reschedule_at
       end
