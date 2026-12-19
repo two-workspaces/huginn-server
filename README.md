@@ -44,7 +44,8 @@
 - **A clear page instead of a crash loop:** if a variable is malformed, Postgres can't be reached or the service has too little memory, the domain shows a page that says what to fix.
 - **Custom domain:** add it to the Huginn service and set `DOMAIN` to your host name, without `https://`.
 - **OAuth services** (GitHub, Google, Dropbox and others): add the key and secret variables named in Huginn's [.env.example](https://github.com/huginn/huginn/blob/master/.env.example).
-- **Memory:** the Huginn service uses about 0.25–0.4 GB and Postgres less than 0.1 GB. Below 900 MB Huginn runs one web process instead of two, so a slow page makes the others wait.
+- **Memory:** with a few agents, the Huginn service uses about 0.25 GB in a 0.5 GB container and about 0.35–0.45 GB without a limit; Postgres uses less than 0.1 GB. Below 900 MB Huginn runs one web process instead of two, so a slow page makes the others wait.
+- **Huge pages:** an agent that parses a page of 10 MB or more can need several hundred MB for a moment. If the container is nearly full, the template stops the background worker and starts it again, so the site stays up; the agent's log then says it ran out of memory. Give the service 1 GB or more for such agents.
 - **Upgrades:** the template pins a Huginn release. New releases are tested and pushed to the template's repository, and Railway offers them to your deploys as an update; migrations run on the next boot.
 
 ## Why Deploy Huginn on Railway?
