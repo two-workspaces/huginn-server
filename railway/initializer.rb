@@ -57,6 +57,9 @@ class RailwayFront
 end
 Rails.application.config.middleware.insert_before 0, RailwayFront
 
+# Browsers remember "https only" for this host alone, not for every subdomain of a custom domain.
+Rails.application.config.ssl_options = { hsts: { subdomains: false } }
+
 # Huginn turns on Ruby's compiler; in a small container its memory is worth more than its speed.
 Rails.application.config.yjit = false if ENV["RAILWAY_SMALL"] == "1"
 
