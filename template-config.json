@@ -1,0 +1,148 @@
+{
+  "buckets": {},
+  "services": {
+    "4f03aa23-f69d-4bac-b79a-affde2e02f83": {
+      "icon": "https://raw.githubusercontent.com/two-workspaces/huginn-server/main/icon.svg",
+      "name": "Huginn",
+      "build": {
+        "dockerfilePath": "Dockerfile"
+      },
+      "source": {
+        "repo": "https://github.com/two-workspaces/huginn-server",
+        "rootDirectory": null
+      },
+      "deploy": {
+        "startCommand": null,
+        "healthcheckPath": "/healthz",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10
+      },
+      "volumeMounts": {},
+      "networking": {
+        "serviceDomains": {
+          "<hasDomain>:8080": {
+            "port": 8080
+          }
+        },
+        "tcpProxies": {}
+      },
+      "variables": {
+        "PORT": {
+          "defaultValue": "8080",
+          "description": "Port the web app listens on; leave it at 8080.",
+          "isOptional": false
+        },
+        "DOMAIN": {
+          "defaultValue": "${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Host name people and webhooks use, without https://. Change it when you add a custom domain.",
+          "isOptional": false
+        },
+        "SEED_USERNAME": {
+          "defaultValue": "admin",
+          "description": "Username of the administrator, created on the first boot.",
+          "isOptional": false
+        },
+        "SEED_PASSWORD": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Password of the administrator. Change it here later to reset a forgotten one.",
+          "isOptional": false
+        },
+        "SEED_EMAIL": {
+          "defaultValue": "admin@example.com",
+          "description": "Email address of the administrator; Email Agents write to it by default.",
+          "isOptional": false
+        },
+        "INVITATION_CODE": {
+          "defaultValue": "${{secret(24, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Code a new user must type to sign up. Share it only with people you trust.",
+          "isOptional": false
+        },
+        "TIMEZONE": {
+          "defaultValue": "UTC",
+          "description": "Time zone for agent schedules like 9am, for example Europe/Berlin or America/New_York.",
+          "isOptional": false
+        },
+        "ENABLE_SMOKESCREEN": {
+          "defaultValue": "true",
+          "description": "Keeps agents' web requests away from private addresses. Set false only if agents must reach your other Railway services.",
+          "isOptional": false
+        },
+        "APP_SECRET_TOKEN": {
+          "defaultValue": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated key that signs sessions. A new value only signs everyone out.",
+          "isOptional": false
+        },
+        "DATABASE_URL": {
+          "defaultValue": "${{Postgres.DATABASE_URL}}",
+          "description": "Connection to the bundled Postgres; leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": {
+          "defaultValue": "600",
+          "description": "Time for the first boot to create the database.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "30",
+          "description": "Time for a running job to finish before a redeploy stops it.",
+          "isOptional": false
+        }
+      }
+    },
+    "df732a4b-4024-4849-8437-a3b6b96017ae": {
+      "icon": "https://devicons.railway.com/i/postgresql.svg",
+      "name": "Postgres",
+      "build": {},
+      "source": {
+        "image": "postgres:18.7-alpine"
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10,
+        "startCommand": "/bin/sh -c 'm=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); case \"$m\" in \"\"|max) m=8000000000;; esac; sb=$((m / 1048576 / 8)); [ $sb -gt 128 ] && sb=128; [ $sb -lt 32 ] && sb=32; exec docker-entrypoint.sh postgres -c shared_buffers=${sb}MB -c max_wal_size=256MB'"
+      },
+      "volumeMounts": {
+        "932d2056-a2b1-4047-8f71-8b74eacc9648": {
+          "mountPath": "/var/lib/postgresql/data"
+        }
+      },
+      "networking": {
+        "serviceDomains": {},
+        "tcpProxies": {}
+      },
+      "variables": {
+        "POSTGRES_USER": {
+          "defaultValue": "postgres",
+          "description": "Database user; leave as is.",
+          "isOptional": false
+        },
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+          "description": "Generated database password. Set when the volume is empty; changing it here later doesn't change the database.",
+          "isOptional": false
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "huginn",
+          "description": "Database name; leave as is.",
+          "isOptional": false
+        },
+        "PGDATA": {
+          "defaultValue": "/var/lib/postgresql/data/pgdata",
+          "description": "Data directory on the volume; leave as is.",
+          "isOptional": false
+        },
+        "DATABASE_URL": {
+          "defaultValue": "postgresql://${{POSTGRES_USER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{POSTGRES_DB}}",
+          "description": "Connection URL on the private network; leave as is.",
+          "isOptional": false
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Time for Postgres to shut down cleanly.",
+          "isOptional": false
+        }
+      }
+    }
+  }
+}
