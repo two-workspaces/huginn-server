@@ -25,10 +25,13 @@ Puma::Plugin.create do
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       @pid = fork { run_worker }
       puts "railway: background worker started (pid #{@pid})"
+      File.write("/tmp/huginn-worker.pid", @pid.to_s) rescue nil # for memory-guard.sh
       status = wait_for(@pid)
+      File.delete("/tmp/huginn-worker.pid") rescue nil
       @pid = nil
+      @killed = status.termsig == 9
       break if @stopping
-      next if @recycled
+      next if @recycled && !@killed
 
       ran = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
       wait = ran < 60 ? 15 : 2
@@ -41,15 +44,16 @@ Puma::Plugin.create do
   end
 
   # Like Huginn's own job master, replace a worker that has grown past DELAYED_JOB_MAX_MEMORY (MB).
-  # It finishes the job it is on first; the schedule goes on where it was.
+  # It finishes the job it is on first (a job may take two minutes); the schedule goes on where it was.
   def wait_for(pid)
-    @recycled = false
+    @recycled = nil
     max = ENV["DELAYED_JOB_MAX_MEMORY"].to_i
     (1..).each do |second|
       _, status = Process.wait2(pid, Process::WNOHANG)
       return status if status
 
       sleep 1
+      Process.kill("KILL", pid) if @recycled && second == @recycled + 150
       next if max.zero? || @recycled || @stopping || second % 30 != 0
 
       # Pss: what it shares with Puma counts for half
@@ -57,7 +61,7 @@ Puma::Plugin.create do
       next unless used > max
 
       puts "railway: the background worker uses #{used} MB (over #{max}); replacing it"
-      @recycled = true
+      @recycled = second
       Process.kill("TERM", pid)
     end
   end
@@ -71,11 +75,35 @@ Puma::Plugin.create do
     parent = Process.ppid
     Thread.new { sleep 2 while Process.ppid == parent; exit!(1) }
     ActiveRecord::Base.establish_connection
+    give_up_lost_jobs if @killed
     load Rails.root.join("bin/threaded.rb").to_s
     exit!(0)
   rescue Exception => e # rubocop:disable Lint/RescueException
     warn "railway: background worker: #{e.class}: #{e.message}", *e.backtrace.first(8)
     exit!(1)
+  end
+
+  # The worker was killed (out of memory, as a rule) in the middle of these jobs. Without this the
+  # same job would come first again and again, and no other agent would get its turn. A scheduled
+  # check is dropped, as the next one is on its way; anything else is tried again later, 5 times.
+  def give_up_lost_jobs
+    Delayed::Job.where.not(locked_at: nil).where(failed_at: nil).find_each do |job|
+      data = job.payload_object.job_data rescue {}
+      message = "The background worker was killed while it ran this job, probably because the service ran out of memory."
+      puts "railway: lost job #{job.id} (#{data["job_class"]} #{Array(data["arguments"]).first}): #{message}"
+      job.attempts += 1
+      job.last_error = message
+      job.locked_at = job.locked_by = nil
+      if data["job_class"] == "AgentCheckJob" || job.attempts >= Delayed::Worker.max_attempts
+        job.failed_at = Time.current
+      else
+        job.run_at = job.reschedule_at
+      end
+      job.save!
+      Agent.find_by(id: Array(data["arguments"]).first)&.error("#{message} Give it more memory, or make this agent fetch less.")
+    end
+  rescue StandardError => e
+    warn "railway: lost jobs: #{e.class}: #{e.message}"
   end
 
   # A job that is still running gets 15 seconds; one cut off is picked up again after the restart.

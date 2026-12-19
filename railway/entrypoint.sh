@@ -15,6 +15,7 @@ NOTICE_PID=
 NOTICE_TEXT=
 PIDS=()
 STOPPING=
+web=
 
 log() { echo "railway: $*" >&2; }
 
@@ -47,8 +48,8 @@ notice() {
 on_term() {
   STOPPING=1
   stop_notice
-  for p in "${PIDS[@]}"; do kill -TERM "$p" 2>/dev/null; done
-  for p in "${PIDS[@]}"; do wait "$p" 2>/dev/null; done
+  for p in "${PIDS[@]}" $web; do kill -TERM "$p" 2>/dev/null; done
+  for p in "${PIDS[@]}" $web; do wait "$p" 2>/dev/null; done
   exit 0
 }
 trap on_term TERM INT
@@ -121,13 +122,13 @@ esac
 # time (Huginn's own setting), so with one a slow page makes the others wait.
 # The background worker is replaced when it outgrows the second figure (MB).
 if [ "$mem_mb" -gt 0 ] && [ "$mem_mb" -lt 900 ]; then
-  web=1 worker_mb=220
+  processes=1 worker_mb=220
   export RAILWAY_SMALL=1
 else
-  web=2 worker_mb=512
+  processes=2 worker_mb=512
 fi
 export DELAYED_JOB_MAX_MEMORY="${DELAYED_JOB_MAX_MEMORY:-$worker_mb}"
-export WEB_CONCURRENCY="${WEB_CONCURRENCY:-$web}"
+export WEB_CONCURRENCY="${WEB_CONCURRENCY:-$processes}"
 
 # Notice within ~15 seconds that Postgres was restarted, instead of waiting on a dead connection.
 add_db_option() {
@@ -201,13 +202,25 @@ if [ -n "$smokescreen" ]; then
   PIDS+=("$!")
 fi
 
+rm -f /tmp/huginn-worker.pid
+if [ "$mem_mb" -gt 0 ]; then
+  bash "$R/memory-guard.sh" "$mem_mb" &
+  PIDS+=("$!")
+fi
+
 log "starting Huginn on port $PORT"
-bundle exec puma -C "$R/puma.rb" &
-web=$!
-PIDS+=("$web")
-wait "$web"
-rc=$?
-[ -n "$STOPPING" ] && exit 0
+while :; do
+  bundle exec puma -C "$R/puma.rb" &
+  web=$!
+  wait "$web"
+  rc=$?
+  [ -n "$STOPPING" ] && exit 0
+  [ $rc -eq 137 ] || break
+  # killed for its memory: start it again here, without using up Railway's restarts
+  log "the web process was killed, probably out of memory; starting it again"
+  sleep 3 & # its background worker notices and leaves
+  wait $!
+done
 log "Huginn stopped (code $rc)"
 for p in "${PIDS[@]}"; do kill -TERM "$p" 2>/dev/null; done
 exit "$rc"
