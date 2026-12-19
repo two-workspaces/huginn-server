@@ -1,24 +1,29 @@
 #!/bin/bash
-# memory-guard.sh LIMIT_MB
-# One agent that parses a huge page can fill the container. The kernel then doesn't always kill
-# something: with a little file cache left to reclaim, every process can crawl for many minutes and
-# the site stops answering. So step in just before that point and stop the largest process. All of
-# them come back within seconds: the background worker and the web processes (huginn_worker.rb,
-# Puma, entrypoint.sh). The worker goes first unless a web process is much larger, or stopping the
-# worker a moment ago didn't help.
+# memory-guard.sh: keeps one agent that parses a huge page from freezing the whole container.
+# Railway sets memory.high at 7/8 of the memory limit, and some swap. A container that fills up isn't
+# killed there: the kernel slows every process down to a crawl, for many minutes, and the site stops
+# answering. So step in just before that point and stop the largest process. All of them come back
+# within seconds: the background worker and the web processes (huginn_worker.rb, Puma,
+# entrypoint.sh). The worker goes first unless a web process is much larger, or stopping the worker
+# a moment ago didn't help.
 # Only shell builtins in the loop: starting a program is the first thing that stops working.
-limit=$1
-reserve=$((limit * 15 / 100))
-[ $reserve -lt 90 ] && reserve=90
-[ $reserve -gt 200 ] && reserve=200
-high=$((limit - reserve))
+cd /sys/fs/cgroup || exit 0
+read -r ceiling < memory.high || ceiling=max
+[ "$ceiling" = max ] && { read -r ceiling < memory.max || ceiling=max; }
+[ "$ceiling" = max ] && exit 0
+ceiling=$((ceiling / 1048576))
+reserve=$((ceiling / 20)) # for the program files in use, which count too
+[ $reserve -lt 35 ] && reserve=35
+high=$((ceiling - reserve))
 
 exec {never}<> <(:)
 last=-1000
 while :; do
   read -r -t 0.25 -u "$never" _
-  read -r _ anon < /sys/fs/cgroup/memory.stat || continue
-  mb=$((anon / 1048576))
+  swap=0
+  { read -r _ anon && read -r _ _ && read -r _ kernel; } < memory.stat || continue
+  [ -r memory.swap.current ] && read -r swap < memory.swap.current
+  mb=$(((anon + kernel + swap) / 1048576))
   [ $mb -lt $high ] && continue
 
   worker=
@@ -28,7 +33,9 @@ while :; do
   most=0 pid= name=
   for dir in /proc/[0-9]*; do
     kb=0
-    while read -r key value _; do [ "$key" = RssAnon: ] && { kb=$value; break; }; done 2>/dev/null < "$dir/status"
+    while read -r key value _; do
+      case "$key" in RssAnon:) kb=$value ;; VmSwap:) kb=$((kb + value)); break ;; esac
+    done 2>/dev/null < "$dir/status"
     score=$kb
     [ "${dir#/proc/}" = "$worker" ] && score=$((kb + ahead))
     [ "$score" -gt $most ] && most=$score pid=${dir#/proc/} size=$kb
@@ -37,6 +44,6 @@ while :; do
   name="a web process"
   [ "$pid" = "$worker" ] && name="the background worker" last=$SECONDS
   kill -KILL "$pid" 2>/dev/null
-  echo "railway: memory is at $mb of $limit MB; stopped $name ($((size / 1024)) MB), which starts again" >&2
+  echo "railway: memory is at $mb of $ceiling MB; stopped $name ($((size / 1024)) MB), which starts again" >&2
   read -r -t 1.5 -u "$never" _
 done

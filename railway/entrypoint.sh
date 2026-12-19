@@ -73,7 +73,7 @@ export ENABLE_INSECURE_AGENTS=false
 limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
 mem_mb=0
 case "$limit" in ''|max) ;; *[!0-9]*) ;; *) mem_mb=$((limit / 1024 / 1024)) ;; esac
-floor="${HUGINN_MIN_MEMORY_MB:-400}"
+floor="${HUGINN_MIN_MEMORY_MB:-450}"
 if [ "$mem_mb" -gt 0 ] && [ "$mem_mb" -lt "$floor" ] 2>/dev/null; then
   notice "not enough memory" "This service has ${mem_mb} MB of memory; Huginn needs at least ${floor} MB.
 Raise the memory limit in the service's settings (or remove it), then redeploy."
@@ -203,10 +203,8 @@ if [ -n "$smokescreen" ]; then
 fi
 
 rm -f /tmp/huginn-worker.pid
-if [ "$mem_mb" -gt 0 ]; then
-  bash "$R/memory-guard.sh" "$mem_mb" &
-  PIDS+=("$!")
-fi
+bash "$R/memory-guard.sh" &
+PIDS+=("$!")
 
 log "starting Huginn on port $PORT"
 while :; do
