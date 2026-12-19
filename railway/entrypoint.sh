@@ -95,7 +95,26 @@ case "${ENABLE_SMOKESCREEN:-true}" in
   *)
     smokescreen=1
     export OUTBOUND_PROXY="${OUTBOUND_PROXY:-http://127.0.0.1:4750}"
-    export AGENT_PROXY="${AGENT_PROXY:-http://127.0.0.1:4750}" ;;
+    export AGENT_PROXY="${AGENT_PROXY:-http://127.0.0.1:4750}"
+    # ALLOWED_PRIVATE_HOSTS=api.railway.internal,other.railway.internal: hosts agents may reach
+    # all the same. (Smokescreen's --allow-address takes IP addresses only, and Railway's change.)
+    SMOKESCREEN_OPTS="${SMOKESCREEN_OPTS:-}"
+    for host in $(tr ',' ' ' <<<"${ALLOWED_PRIVATE_HOSTS:-}"); do
+      if ! [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+        notice "ALLOWED_PRIVATE_HOSTS is not a list of host names" "Separate host names with commas, without http://, port or path, e.g. api.railway.internal"
+      fi
+      SMOKESCREEN_OPTS="$SMOKESCREEN_OPTS --unsafe-ip-filter-bypassed-domain=$host"
+    done
+    if [ -n "$SMOKESCREEN_OPTS" ]; then
+      # shellcheck disable=SC2086 # a list of flags
+      out=$(env -i PATH="$PATH" timeout 2 smokescreen --listen-ip 127.0.0.1 --listen-port 4750 $SMOKESCREEN_OPTS 2>&1)
+      case $? in
+        0|124) ;;
+        *) notice "SMOKESCREEN_OPTS is not valid" "Smokescreen, the proxy for agents' web requests, refuses these options:
+$(tail -n 1 <<<"$out" | cut -c1-300)
+Correct or remove SMOKESCREEN_OPTS. To let agents reach another Railway service, use ALLOWED_PRIVATE_HOSTS=name.railway.internal." ;;
+      esac
+    fi ;;
 esac
 
 # One web process of ~200 MB in a small container, two from 900 MB: each answers one request at a
@@ -144,14 +163,14 @@ log "Postgres answers"
 mkdir -p tmp/pids tmp/cache tmp/sockets log
 try=1
 while :; do
-  bundle exec rake railway:setup > >(tee /tmp/setup.log >&2) 2>&1 &
+  bundle exec rake railway:setup &
   PIDS=("$!")
   wait "${PIDS[0]}"
   rc=$?
   PIDS=()
   [ $rc -eq 0 ] && break
   if [ $rc -eq 3 ]; then
-    notice "$(sed -n 's/^railway-notice: //p' /tmp/setup.log | tail -n 1)" "The first administrator is created from SEED_USERNAME, SEED_EMAIL and SEED_PASSWORD.
+    notice "$(head -n 1 /tmp/railway-notice)" "The first administrator is created from SEED_USERNAME, SEED_EMAIL and SEED_PASSWORD.
 Correct the variable; nothing has been changed yet."
   fi
   if [ $try -ge 3 ]; then
@@ -162,7 +181,6 @@ Correct the variable; nothing has been changed yet."
   sleep 10 &
   wait $!
 done
-rm -f /tmp/setup.log
 stop_notice
 
 if [ -n "$smokescreen" ]; then
@@ -171,10 +189,10 @@ if [ -n "$smokescreen" ]; then
     child=
     trap 'kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
     while :; do
-      env -i PATH="$PATH" GOMEMLIMIT=48MiB smokescreen --listen-ip 127.0.0.1 --listen-port 4750 ${SMOKESCREEN_OPTS:-} &
+      env -i PATH="$PATH" GOMEMLIMIT=48MiB smokescreen --listen-ip 127.0.0.1 --listen-port 4750 $SMOKESCREEN_OPTS &
       child=$!
       wait "$child"
-      log "Smokescreen ended with code $?; starting it again in 5 seconds (check SMOKESCREEN_OPTS if this repeats)"
+      log "Smokescreen ended with code $?; starting it again in 5 seconds"
       sleep 5 &
       child=$!
       wait "$child"

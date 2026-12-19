@@ -58,7 +58,8 @@ namespace :railway do
 
   def stop_for(admin)
     names = { username: "SEED_USERNAME", email: "SEED_EMAIL", password: "SEED_PASSWORD" }
-    warn "railway-notice: " + admin.errors.map { |e| "#{names.fetch(e.attribute, e.attribute)} #{e.message}" }.uniq.join("; ")
+    # railway/entrypoint.sh shows this on its notice page
+    File.write "/tmp/railway-notice", admin.errors.map { |e| "#{names.fetch(e.attribute, e.attribute)} #{e.message}" }.uniq.join("; ")
     exit 3
   end
 end

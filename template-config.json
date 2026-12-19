@@ -64,7 +64,7 @@
         },
         "ENABLE_SMOKESCREEN": {
           "defaultValue": "true",
-          "description": "Keeps agents' web requests away from private addresses. Set false only if agents must reach your other Railway services.",
+          "description": "Keeps agents' web requests away from private addresses. For one exception add ALLOWED_PRIVATE_HOSTS (README).",
           "isOptional": false
         },
         "APP_SECRET_TOKEN": {
