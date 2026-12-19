@@ -7,21 +7,22 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends libjemalloc2 && rm -rf /var/lib/apt/lists/*
 USER 1001
 
+# Upstream's start script copies .env.example into .env at every start, known invitation code
+# and example addresses included. Keep only its harmless defaults; real variables win over them.
+RUN grep -E '^[A-Z0-9_]+=' .env.example | \
+      grep -vE '^(APP_SECRET_TOKEN|DOMAIN|PORT|DATABASE_|FORCE_SSL|INVITATION_CODE|SKIP_INVITATION_CODE|SMTP_|EMAIL_FROM_ADDRESS|TIMEZONE|ENABLE_INSECURE_AGENTS|AGENT_PROXY|USE_EVERNOTE_SANDBOX)' > .env && \
+    test -s .env
+
 # The image is built for MySQL. On Postgres it would download the driver from rubygems.org at
 # every start and fail when it can't, so it is installed here, once. Agent gems
 # (https://github.com/huginn/huginn/wiki) are installed here too, when ADDITIONAL_GEMS is set.
 ARG ADDITIONAL_GEMS=
 ENV DATABASE_ADAPTER=postgresql \
     ADDITIONAL_GEMS=$ADDITIONAL_GEMS
-RUN APP_SECRET_TOKEN=build bundle install && \
+RUN export APP_SECRET_TOKEN=build && \
+    bundle install && \
     bundle check && \
-    APP_SECRET_TOKEN=build bundle exec bootsnap precompile --gemfile app/ lib/ config/
-
-# Upstream's start script copies .env.example into .env at every start, known invitation code
-# and example addresses included. Keep only its harmless defaults; real variables win over them.
-RUN grep -E '^[A-Z0-9_]+=' .env.example | \
-      grep -vE '^(APP_SECRET_TOKEN|DOMAIN|PORT|DATABASE_|FORCE_SSL|INVITATION_CODE|SKIP_INVITATION_CODE|SMTP_|EMAIL_FROM_ADDRESS|TIMEZONE|ENABLE_INSECURE_AGENTS|AGENT_PROXY|USE_EVERNOTE_SANDBOX)' > .env && \
-    test -s .env
+    bundle exec bootsnap precompile --gemfile app/ lib/ config/
 
 COPY --chown=1001:0 railway/ /app/railway/
 COPY --chown=1001:0 railway/initializer.rb /app/config/initializers/railway.rb
