@@ -146,24 +146,27 @@ add_db_option tcp_user_timeout 15000
 export DATABASE_URL
 
 # --- wait for Postgres, behind a notice page after a few tries
-tries=0
-while :; do
-  out=$(ruby "$R/check.rb" db 2>&1) && break
-  tries=$((tries + 1))
-  if [ $tries -eq 1 ] || [ $((tries % 20)) -eq 0 ]; then
-    log "$(head -n 1 <<<"$out"): $(tail -n +2 <<<"$out" | head -n 1)"
-  fi
-  # some grace first: Postgres often starts alongside us
-  [ $tries -ge 8 ] && show_notice "$(head -n 1 <<<"$out")" "$(tail -n +2 <<<"$out")"
-  if [ $tries -lt 20 ]; then sleep 5 & else sleep 15 & fi
-  wait $!
-done
-log "Postgres answers"
+wait_for_postgres() {
+  local tries=0 out
+  while :; do
+    out=$(ruby "$R/check.rb" db 2>&1) && break
+    tries=$((tries + 1))
+    if [ $tries -eq 1 ] || [ $((tries % 20)) -eq 0 ]; then
+      log "$(head -n 1 <<<"$out"): $(tail -n +2 <<<"$out" | head -n 1)"
+    fi
+    # some grace first: Postgres often starts alongside us
+    [ $tries -ge 8 ] && show_notice "$(head -n 1 <<<"$out")" "$(tail -n +2 <<<"$out")"
+    if [ $tries -lt 20 ]; then sleep 5 & else sleep 15 & fi
+    wait $!
+  done
+  log "Postgres answers"
+}
 
 # --- tables and administrator
 mkdir -p tmp/pids tmp/cache tmp/sockets log
 try=1
 while :; do
+  wait_for_postgres # each time: a Postgres that went away meanwhile doesn't count as a try
   bundle exec rake railway:setup &
   PIDS=("$!")
   wait "${PIDS[0]}"
