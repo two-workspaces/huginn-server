@@ -4,5 +4,6 @@
   "description": "IFTTT alternative: agents watch the web and act for you, with Postgres",
   "category": "Automation",
   "image": "https://raw.githubusercontent.com/two-workspaces/huginn-server/main/icon.svg",
-  "id": "fcffc19f-1f85-4643-bb0e-702be02d6eaf"
+  "id": "fcffc19f-1f85-4643-bb0e-702be02d6eaf",
+  "published": true
 }
