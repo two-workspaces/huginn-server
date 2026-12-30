@@ -1,6 +1,6 @@
 # Huginn from its official single-process image, pinned, with a thin start script for Railway.
 # Bump the tag to upgrade: database migrations run on the next boot.
-FROM ghcr.io/huginn/huginn-single-process:v2026.11.30
+FROM ghcr.io/huginn/huginn-single-process:v2026.12.26
 
 # jemalloc: the same work in a third less memory than with the system's malloc.
 USER root
@@ -13,12 +13,21 @@ RUN grep -E '^[A-Z0-9_]+=' .env.example | \
       grep -vE '^(APP_SECRET_TOKEN|DOMAIN|PORT|DATABASE_|FORCE_SSL|INVITATION_CODE|SKIP_INVITATION_CODE|SMTP_|EMAIL_FROM_ADDRESS|TIMEZONE|ENABLE_INSECURE_AGENTS|AGENT_PROXY|USE_EVERNOTE_SANDBOX)' > .env && \
     test -s .env
 
-# The image is built for MySQL. On Postgres it would download the driver from rubygems.org at
-# every start and fail when it can't, so it is installed here, once. Agent gems
-# (https://github.com/huginn/huginn/wiki) are installed here too, when ADDITIONAL_GEMS is set.
+# The image is set up for MySQL and carries the Postgres driver too, so for Postgres only the
+# choice of gems is settled here, once, instead of at every start. Agent gems
+# (https://github.com/huginn/huginn/wiki) are installed here when ADDITIONAL_GEMS is set; the
+# image has no compiler, and many gems need one.
 ARG ADDITIONAL_GEMS=
 ENV DATABASE_ADAPTER=postgresql \
     ADDITIONAL_GEMS=$ADDITIONAL_GEMS
+USER root
+RUN if [ -n "$ADDITIONAL_GEMS" ]; then \
+      apt-get update && \
+      apt-get install -y --no-install-recommends build-essential zlib1g-dev libyaml-dev libssl-dev \
+        libffi-dev libxml2-dev libxslt-dev libcurl4-openssl-dev libpq-dev && \
+      rm -rf /var/lib/apt/lists/*; \
+    fi
+USER 1001
 RUN export APP_SECRET_TOKEN=build && \
     bundle install && \
     bundle check && \

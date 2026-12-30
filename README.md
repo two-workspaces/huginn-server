@@ -2,7 +2,7 @@
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/huginn-server?referralCode=sLjDXb&utm_medium=integration&utm_source=button&utm_campaign=huginn-server)
 
-[Huginn](https://github.com/huginn/huginn) is a system for building agents that do small online jobs for you: watch a page or feed, wait for a webhook, filter and reshape what arrives, and pass it on to another service. It is an open-source, self-hosted alternative to IFTTT and Zapier. This template runs the official Huginn v2026.11.30 image with its own Postgres, starts the background worker that agents need to run on schedule, creates your administrator account, and closes sign-up to strangers.
+[Huginn](https://github.com/huginn/huginn) is a system for building agents that do small online jobs for you: watch a page or feed, wait for a webhook, filter and reshape what arrives, and pass it on to another service. It is an open-source, self-hosted alternative to IFTTT and Zapier. This template runs the official Huginn v2026.12.26 image with its own Postgres, starts the background worker that agents need to run on schedule, creates your administrator account, and closes sign-up to strangers.
 
 ## About Hosting Huginn
 
@@ -15,6 +15,14 @@
 **Other users.** Someone can sign up only with your `INVITATION_CODE`. Each user sees only their own agents, events and credentials. Set `SKIP_INVITATION_CODE=true` to let anyone sign up; that lets strangers run agents on your bill.
 
 **Email.** Email Agents need an SMTP server: set `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USER_NAME`, `SMTP_PASSWORD` and `EMAIL_FROM_ADDRESS`, and `SMTP_SSL=true` with `SMTP_ENABLE_STARTTLS_AUTO=false` for port 465. Railway opens outbound SMTP on the Pro plan and above only. Without it, an Email Agent says so in its log. On any plan, a Post Agent can call your mail provider's HTTP API instead, and the Slack, Telegram and Pushover agents work as usual.
+
+### Upgrading from v2026.11.30
+
+Back up Postgres first: the update removes links between agents of different users and can't be undone by going back. Three things behave differently afterwards:
+
+- A webhook that arrives while its agent is still busy gets a 503 answer, so let the sender retry.
+- Webhook events no longer contain the `Authorization`, `Cookie` and `Referer` headers. If other people could create Webhook Agents on your site, change `APP_SECRET_TOKEN`, which signs everyone out.
+- A CSV Agent with no `use_fields` writes one column for every key in the batch. Set `use_fields` if something downstream expects fixed columns.
 
 ## Common Use Cases
 
